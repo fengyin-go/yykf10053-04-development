@@ -63,6 +63,39 @@ npm run build
 | 障碍物标记 | `barrier` | 障碍 | 障碍编号、障碍类型、障碍位置 |
 | 出警简报 | `report` | 简报 | 简报编号、任务摘要、处置时长 |
 
+## 区域管控 · 警戒接管与接管授权回执
+
+区域管控（`/area`，侧栏另有 `/area/takeover` 专项页）在通用记录表之上，新增了手机交班时的
+**警戒接管单 → 区域确认 → 接管授权回执 → 回写班组换岗清单** 闭环，领域逻辑集中在
+`frontend/src/domain/guard-takeover.ts`，持久化在 `frontend/src/data/takeover-store.ts`
+（localStorage 键 `rescue-logger:guard-takeover:v1`），统一动作入口在
+`frontend/src/api/takeover-service.ts`，界面为 `frontend/src/views/area/AreaTakeoverPanel.vue`。
+
+题述场景已按固定时序播种（首次打开即见，重置按钮可回到两种基线）：
+
+- 值守手机 `N12`；`2026-12-06 09:05:00` 乙凭接管单 `JG-N12-NORTH-001`、接管授权回执
+  `JGAZ-20261206-001` 接管**北区**（北区班组，凭据 `CRED-N12-北区-乙`）；**南区仍由甲负责**
+  （凭据 `CRED-N12-南区-甲`），接管北区不转移南区权限。
+- 北区历史换岗回执 `B41/HG-B41-01`、`B42/HG-B42-01` 与南区 `S21/HG-S21-01`、`S22/HG-S22-01`
+  均为甲签出，回执永久保留「签出时负责人 + 区域」快照，可按区域分别查询。
+- `B48`（甲受理、回执待确认，迟到结果可送达）可依据接管授权回执裁决「继续履行余下步骤」或
+  「转交给乙」；`B49`（甲先受理未发回执）在乙接管、手机重开后可**凭原受理号继续签发**
+  （回执 `HG-B49-01`，实际签出人=乙），或**从原受理恢复到乙名下重验**（`B49-RV1/HG-B49-RV1-01`）；
+  `B50` 是另一笔北区待办，甲的旧页面在接管后尝试新签会被授权闸门以 `FORBIDDEN` 明确拒绝。
+
+权限规则：任何受理 / 签发都用当前页面身份（手机 + 值守人）核对该记录所属警戒区的**有效区域凭据**；
+跨区、跨班组、旧凭据复用一律拒绝并给出原因；已签发回执与接管授权回执不可改、不可重复签发，只能查看。
+区域确认结果以 `TEAM-NORTH` / `TEAM-SOUTH` 班组行幂等回写到 `rescue-logger:entries` 的 `team`
+模块（负责人字段分别为乙 / 甲，附注含接管单与回执号），在「出动班组」页可见。
+
+浏览器控制台暴露了同一套服务 API：`window.__GUARD_TAKEOVER__`
+（`auditAcceptNo('B49')`、`issueShiftReceipt(id, ctx)`、`continueWithOriginalAcceptNo`、
+`reverifyUnderCurrentHolder`、`createTakeoverOrder`、`confirmTakeoverOrder`、`resetScenario` 等），
+便于外部验收脚本直接驱动。界面关键锚点使用 `data-testid`：`guard-takeover-console`、
+`switch-session-jia|yi`、`sign-B50`、`continue-B49`、`reverify-B49`、`late-B48`、
+`dispose-continue-B48`、`dispose-transfer-B48`、`audit-result/audit-signer/audit-takeover-time`、
+`query-receipts-NORTH|SOUTH`、`reset-scenario|reset-before` 等。
+
 ## 约定
 
 - 所有模块共享 `frontend/src/views/WorkbenchView.vue|tsx`，读写统一走
